@@ -88,7 +88,9 @@ and `PAINTDOTNET_DIR` environment variables.
 
 ## Screenshots
 
-Here are some screenshots:
+These screenshots are of the **original version** of the plugin
+([annayudovin/PDN-ScrollGeneratorPlugin](https://github.com/annayudovin/PDN-ScrollGeneratorPlugin));
+the current toolkit-based rewrite has a different dialog layout.
 
 <img width="525" alt="demo" src="https://github.com/annayudovin/PDN-ScrollGeneratorPlugin/assets/104697144/c8ceffa7-cb79-4b0d-87a0-e047f8af916d">
 <img width="480" alt="style" src="https://github.com/annayudovin/PDN-ScrollGeneratorPlugin/assets/104697144/3c14edc8-9c03-4506-9d15-7a60709ace75">
