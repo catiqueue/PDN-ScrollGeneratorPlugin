@@ -1,75 +1,133 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFramework>net7.0-windows</TargetFramework>
-    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
-    <UseWindowsForms>true</UseWindowsForms>
+    <TargetFramework>net11.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <RootNamespace>ScrollGeneratorEffect</RootNamespace>
     <AssemblyName>ScrollGenerator</AssemblyName>
     <Deterministic>false</Deterministic>
-    <PackageIcon>scroll_icon_r.png</PackageIcon>
+    <Version>1.0.0</Version>
+    <FileVersion>1.0.0.0</FileVersion>
+    <AssemblyVersion>1.0.0.0</AssemblyVersion>
+    <IsPackable>false</IsPackable>
+    <Authors>Anna Yudovin</Authors>
+    <Company>Anna Yudovin</Company>
+    <Product>ScrollGenerator</Product>
+    <Description>Generate a scroll ornament pattern (branching spirals)</Description>
+    <AssemblyTitle>ScrollGenerator plugin for Paint.NET</AssemblyTitle>
+    <Copyright>Copyright (c) 2023 Anna Yudovin</Copyright>
+    <!-- The plugin only runs inside Paint.NET on Windows; the Windows-only analyzer warnings for
+         PaintDotNet/System.Drawing APIs are not actionable for a plugin assembly. -->
+    <NoWarn>$(NoWarn);CA1416</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>
-    <None Remove="SpiralTree.cs.bak" />
-  </ItemGroup>
-
-  <ItemGroup>
     <EmbeddedResource Include="scroll_icon_r.png" />
-    <Content Include="scroll_icon_r.png" />
-  </ItemGroup>
-	
-  <ItemGroup>
-    <Reference Include="PaintDotNet.Base">
-      <HintPath>C:\Program Files\paint.net\PaintDotNet.Base.dll</HintPath>
-    </Reference>
-    <Reference Include="PaintDotNet.ComponentModel">
-      <HintPath>C:\Program Files\paint.net\PaintDotNet.ComponentModel.dll</HintPath>
-    </Reference>
-    <Reference Include="PaintDotNet.Core">
-      <HintPath>C:\Program Files\paint.net\PaintDotNet.Core.dll</HintPath>
-    </Reference>
-    <Reference Include="PaintDotNet.Data">
-      <HintPath>C:\Program Files\paint.net\PaintDotNet.Data.dll</HintPath>
-    </Reference>
-    <Reference Include="PaintDotNet.Effects">
-      <HintPath>C:\Program Files\paint.net\PaintDotNet.Effects.dll</HintPath>
-    </Reference>
-    <Reference Include="PaintDotNet.Effects.Core">
-      <HintPath>C:\Program Files\paint.net\PaintDotNet.Effects.Core.dll</HintPath>
-    </Reference>
-    <Reference Include="PaintDotNet.Effects.Legacy">
-      <HintPath>C:\Program Files\paint.net\PaintDotNet.Effects.Legacy.dll</HintPath>
-    </Reference>
-    <Reference Include="PaintDotNet.Framework">
-      <HintPath>C:\Program Files\paint.net\PaintDotNet.Framework.dll</HintPath>
-    </Reference>
-    <Reference Include="PaintDotNet.Fundamentals">
-      <HintPath>C:\Program Files\paint.net\PaintDotNet.Fundamentals.dll</HintPath>
-    </Reference>
-    <Reference Include="PaintDotNet.ObjectModel">
-      <HintPath>C:\Program Files\paint.net\PaintDotNet.ObjectModel.dll</HintPath>
-    </Reference>
-    <Reference Include="PaintDotNet.Primitives">
-      <HintPath>C:\Program Files\paint.net\PaintDotNet.Primitives.dll</HintPath>
-    </Reference>
-    <Reference Include="PaintDotNet.PropertySystem">
-      <HintPath>C:\Program Files\paint.net\PaintDotNet.PropertySystem.dll</HintPath>
-    </Reference>
-    <Reference Include="PaintDotNet.Windows">
-      <HintPath>C:\Program Files\paint.net\PaintDotNet.Windows.dll</HintPath>
-    </Reference>
-  </ItemGroup>
-	
-  <ItemGroup>
-    <None Update="scroll_icon_r.png">
-      <Pack>True</Pack>
-      <PackagePath>\</PackagePath>
-    </None>
   </ItemGroup>
 
-  <Target Name="PostBuild" AfterTargets="PostBuildEvent">
-    <Exec Command="cmd /c explorer &quot;$(TargetDir)&quot;&#xD;&#xA;exit 0" />
+  <ItemGroup>
+    <!-- Paint.NET is host-provided and compile-time only; the SDK package supplies the reference
+         assemblies for the Paint.NET 5.2.1 API surface. -->
+    <PackageReference Include="Paint.NET.Plugin.SDK" Version="5.2.1">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>compile; build; native; analyzers</IncludeAssets>
+    </PackageReference>
+    <!-- Fluent UI builders, validated bindings, and CPU rendering helpers. The package bundles its
+         Roslyn source generator (PluginSupportInfo, BindDerived arities), so no separate analyzer
+         reference is needed. -->
+    <PackageReference Include="catiqueue.PaintDotNet.Toolkit" Version="1.0.0" />
+  </ItemGroup>
+
+  <!-- Trimming and merging -->
+  <!-- Optional: trims and merges the plugin DLL and its package dependencies into a single DLL so
+       the plugin can be distributed as a single file without a .deps.json or companion folder. -->
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.ILLink.Tasks" Version="11.0.1" />
+    <PackageReference Include="ILRepack" Version="2.0.48">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <PluginNoTrim Include="catiqueue.PaintDotNet.Toolkit" />
+  </ItemGroup>
+
+  <Target Name="TrimAndMerge" AfterTargets="PostBuildEvent" Condition="'$(Configuration)' == 'Release'">
+    <!-- NuGet documentation for $(PkgPackage_Name) properties:
+         https://learn.microsoft.com/en-us/nuget/consume-packages/package-references-in-project-files -->
+    <PropertyGroup>
+      <_MergedOutputDir>$(TargetDir)output</_MergedOutputDir>
+      <_TargetDirTrimmed>$(TargetDir.TrimEnd('\'))</_TargetDirTrimmed>
+    </PropertyGroup>
+
+    <!-- Trimming with ILLink -->
+
+    <!-- Find illink.dll inside the Microsoft.NET.ILLink.Tasks package. The folder name can change
+         between versions (tools\net8.0, tools\net9.0, tools\net, ...), so use a wildcard. -->
+    <ItemGroup>
+      <_ILLinkDll Include="$(PkgMicrosoft_NET_ILLink_Tasks)\tools\*\illink.dll" />
+    </ItemGroup>
+    <PropertyGroup>
+      <_ILLinkDllPath>@(_ILLinkDll)</_ILLinkDllPath>
+    </PropertyGroup>
+    <Error Condition="'$(_ILLinkDllPath)' == '' Or $(_ILLinkDllPath.Contains(';'))" Text="Expected exactly one illink.dll under '$(PkgMicrosoft_NET_ILLink_Tasks)\tools', found: '$(_ILLinkDllPath)'" />
+
+    <!-- ILLink must resolve everything the trimmed assemblies reference, including .NET's DLLs. -->
+    <ItemGroup>
+      <_ILLinkRefDir Include="$([System.IO.Path]::GetDirectoryName('%(ReferencePath.FullPath)'))" />
+    </ItemGroup>
+    <PropertyGroup>
+      <_ILLinkRefDirArgs>@(_ILLinkRefDir-&gt;Distinct()-&gt;'-d "%(Identity)"', ' ')</_ILLinkRefDirArgs>
+    </PropertyGroup>
+
+    <!-- The assemblies to merge are the runtime DLLs from NuGet packages, including transitive
+         dependencies. Each is trimmed ('link') unless listed in @(PluginNoTrim), in which case it
+         is copied as-is. -->
+    <ItemGroup>
+      <_MergeAssemblyName Include="@(RuntimeCopyLocalItems-&gt;'%(Filename)')" Condition="'%(RuntimeCopyLocalItems.AssetType)' == 'runtime'" />
+      <_MergeAssemblyName Remove="$(AssemblyName)" />
+      <!-- Host-provided: Paint.NET supplies these at runtime -->
+      <_MergeAssemblyName Remove="PaintDotNet.*" />
+      <!-- Shared framework: merging these duplicates BCL types and breaks reflection. -->
+      <_MergeAssemblyName Remove="System.*" />
+      <_MergeAssemblyName Remove="Microsoft.Win32.*" />
+      <_MergeAssemblyName Remove="netstandard" />
+      <_MergeAssemblyName Remove="mscorlib" />
+      <_TrimAssemblyName Include="@(_MergeAssemblyName)" Exclude="@(PluginNoTrim)" />
+      <_NoTrimAssemblyName Include="@(_MergeAssemblyName)" Exclude="@(_TrimAssemblyName)" />
+    </ItemGroup>
+    <PropertyGroup>
+      <_ILLinkActionArgs>@(_TrimAssemblyName-&gt;'--action link "%(Identity)"', ' ') @(_NoTrimAssemblyName-&gt;'--action copy "%(Identity)"', ' ')</_ILLinkActionArgs>
+      <_ILRepackInputArgs>@(_MergeAssemblyName-&gt;'"$(_MergedOutputDir)\%(Identity).dll"', ' ')</_ILRepackInputArgs>
+    </PropertyGroup>
+
+    <!-- Everything else is only resolved, never written out ('skip'). The plugin itself is not trimmed. -->
+    <Exec Command="dotnet exec &quot;$(_ILLinkDllPath)&quot; -a &quot;$(TargetName)&quot; all --trim-mode skip --action skip --action copy &quot;$(TargetName)&quot; $(_ILLinkActionArgs) -d &quot;$(_TargetDirTrimmed)&quot; $(_ILLinkRefDirArgs) --skip-unresolved -out &quot;$(_MergedOutputDir)&quot;" />
+
+    <!-- Merge with ILRepack so there is only one DLL. -->
+    <Exec Command="&quot;$(PkgILRepack)\tools\ilrepack&quot; /internalize /union &quot;$(_MergedOutputDir)\$(TargetName).dll&quot; $(_ILRepackInputArgs) /lib:&quot;$(PdnPluginSdkRefDir)&quot; /lib:&quot;$(_MergedOutputDir)&quot; /lib:&quot;$(_TargetDirTrimmed)&quot; /out:&quot;$(TargetPath)&quot;" />
+  </Target>
+
+  <!-- Cleanup: Release builds leave only the merged plugin DLL and PDB in $(TargetDir). Delete only
+       build-produced intermediates so unrelated user files are left untouched. -->
+  <Target Name="CleanMergedOutput" AfterTargets="TrimAndMerge" Condition="'$(Configuration)' == 'Release'">
+    <PropertyGroup>
+      <_MergedOutputDir>$(TargetDir)output</_MergedOutputDir>
+    </PropertyGroup>
+    <ItemGroup>
+      <_MergedIntermediateFile Include="@(_MergeAssemblyName-&gt;'$(TargetDir)%(Identity).dll')" />
+      <_MergedIntermediateFile Include="@(_MergeAssemblyName-&gt;'$(TargetDir)%(Identity).pdb')" />
+      <_MergedIntermediateFile Include="$(TargetDir)$(TargetName).deps.json" />
+      <_MergedIntermediateFile Include="$(TargetDir)$(TargetName).runtimeconfig.json" />
+      <_MergedIntermediateFile Remove="$(TargetPath)" />
+      <_MergedIntermediateFile Remove="$(TargetDir)$(TargetName).pdb" />
+    </ItemGroup>
+
+    <RemoveDir Directories="$(_MergedOutputDir)" ContinueOnError="false" Condition="Exists('$(_MergedOutputDir)')" />
+    <Delete Files="@(_MergedIntermediateFile)" ContinueOnError="false" />
   </Target>
 </Project>

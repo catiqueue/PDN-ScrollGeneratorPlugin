@@ -1,18 +1,17 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
-using System.IO;
 using System.Linq;
-using static System.Runtime.InteropServices.JavaScript.JSType;
 
 namespace ScrollGeneratorEffect
 {
-    public class SpiralTree
+    internal class SpiralTree
     {
         private List<SpiralNode> Nodes { get; set; } = new List<SpiralNode>();
         private readonly Polygon _container;
         private readonly Random _rnd;
-        private string _treeLog = "";
+
+        public SpiralConfig Cfg { get; }
 
         public SpiralNode this[int i]
         {
@@ -23,29 +22,25 @@ namespace ScrollGeneratorEffect
         public int Count => Nodes.Count;
 
 
-        public SpiralTree()
+        public SpiralTree(Polygon container, SpiralConfig cfg, Random rnd, float initRad = 0)
         {
-            _rnd = new Random();
-        }
-
-        public SpiralTree(Polygon container, float initRad = 0)
-        {
-            _rnd = new Random();
-            Configs.InitAll(_rnd);
+            Cfg = cfg;
+            _rnd = rnd;
+            Cfg.InitAll(_rnd);
             _container = container;
 
-            initRad = initRad == 0f ? Configs.initRadius : initRad;
+            initRad = initRad == 0f ? Cfg.initRadius : initRad;
 
-            if (Configs.RANDANG) { Configs.rootAngle = Configs.Random(0f, (float)Math.Tau, _rnd); }
-            float initAngl = Configs.rootAngle;
+            if (Cfg.RANDANG) { Cfg.rootAngle = SpiralConfig.Random(0f, (float)Math.Tau, _rnd); }
+            float initAngl = Cfg.rootAngle;
 
-            if (Configs.TWIN)
+            if (Cfg.TWIN)
             {
-                GrowTwins(_container.Centroid, initRad, initAngl, Configs.twinRatio);
+                GrowTwins(_container.Centroid, initRad, initAngl, Cfg.twinRatio);
             }
             else
             {
-                SpiralNode root = new(_container.Centroid, initRad, initAngl);
+                SpiralNode root = new(Cfg, _container.Centroid, initRad, initAngl);
                 Nodes.Add(root);
                 _ = CheckEdgeFit(root); //initialize edge data
 
@@ -53,62 +48,6 @@ namespace ScrollGeneratorEffect
                 float x = root.SprlCtr.X + (root.Rad * 0.099f * angl * (float)Math.Cos(angl + root.StrtAngl));
                 float y = root.SprlCtr.Y + (root.Rad * 0.099f * angl * (float)Math.Sin(angl + root.StrtAngl));
                 root.StrtPt = new PointF(x, y);
-            }
-        }
-
-
-        public void CreateLog()
-        {
-            if (!Configs.LOG) { return; }
-
-            string dName = AppDirectoryPath();
-            if (dName == "") { return; }
-
-            string fName = "treeLog.txt";
-            string fPath = Path.Combine(dName, fName);
-
-            if (!File.Exists(fPath))
-            {
-                // Create a file to write to.
-                using StreamWriter sw = File.CreateText(fPath);
-                sw.Write(Configs.LogProperties());
-                sw.Write(_container.PrintPolygon());
-            }
-            else
-            {
-                using StreamWriter sw = new(fPath, true);
-                sw.Write(Configs.LogProperties());
-                sw.Write(_container.PrintPolygon());
-            }
-        }
-
-
-        public void AddToLog(string lgString)
-        {
-            _treeLog += lgString;
-        }
-
-
-        public void WriteLog()
-        {
-            if (!Configs.LOG) { return; }
-
-            string dName = AppDirectoryPath();
-            if (dName == "") { return; }
-
-            string fName = "treeLog.txt";
-            string fPath = Path.Combine(dName, fName);
-
-            if (!File.Exists(fPath))
-            {
-                // Create a file to write to.
-                using StreamWriter sw = File.CreateText(fPath);
-                sw.Write(_treeLog);
-            }
-            else
-            {
-                using StreamWriter sw = new(fPath, true);
-                sw.Write(_treeLog);
             }
         }
 
@@ -136,7 +75,6 @@ namespace ScrollGeneratorEffect
             if (Math.Abs(V - 50) <= 20) { V = V > 50? V + 15 : V - 15; }
 
             int[] color = HsvToRgb(H, S, V);
-            int[] colorHSV = { H, S, V };   //for debugging only
 
             H = (H + 50) % 100;
             V = (V + 50) % 100;
@@ -144,9 +82,8 @@ namespace ScrollGeneratorEffect
             if (Math.Abs(V - 50) <= 20) { V = V > 50 ? V + 15 : V - 15; }
 
             int[] complement = HsvToRgb(H, S, V);
-            int[] complementHSV = { H, S, V };  //for debugging only
 
-            return new List<int[]> { color, complement, colorHSV, complementHSV };
+            return new List<int[]> { color, complement };
         }
 
 
@@ -185,119 +122,11 @@ namespace ScrollGeneratorEffect
         }
 
 
-        public List<PointF[]> PlotTreeEnvelopePoints()
-        {
-            List<PointF[]> outerFlPtsLst = new();
-            foreach (SpiralNode node in Nodes)
-            {
-                PointF[] outerFlPts = node.PlotNodeEnvelopePoints();
-                outerFlPtsLst.Add(outerFlPts);
-            }
-
-            return outerFlPtsLst;
-        }
-
-
-        //let the app make sure we have/can create a MyDocuments
-        //directory to put files into - and produce appropriate error messages
-        public static string AppDirectoryPath()
-        {
-            string myDocsPath = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
-            string appFolderName = "ScrollGenerator";
-            string dirPath = Path.Combine(myDocsPath, appFolderName);
-
-            return !Directory.Exists(dirPath) ? "" : dirPath;
-        }
-
-
-        //this overload uses cached points list to avoid recalculating everything again 
-        public static void WriteSVG(List<PointF[]> spiralPtsLst, int boxWidth, int boxHeight, string scrollColor, int strokeWidth)
-        {
-            string dName = AppDirectoryPath();
-            if (dName == "") { return; }
-
-            string timeStmp = DateTime.Now.ToString("s").Replace(':', '-').Replace('T', '-');
-            string fName = $"scroll-{timeStmp}.svg";
-            string fPath = Path.Combine(dName, fName);
-
-            if (!File.Exists(fPath))
-            {
-                using StreamWriter sw = File.CreateText(fPath);
-                sw.Write(buildSVG(spiralPtsLst, boxWidth, boxHeight, scrollColor, strokeWidth));
-            }
-
-            static string buildSVG(List<PointF[]> spiralPtsLst, int boxWidth, int boxHeight, string scrollColor, int strokeWidth)
-            {
-                string svgFileString = $"<svg width=\"{boxWidth}\" height=\"{boxHeight}\" " +
-                                        $"viewBox=\"0 0 {boxWidth} {boxHeight}\">\n";
-                string sprlStrtString = $"  <path style=\"fill:none; stroke:{scrollColor}; stroke-width:{strokeWidth}\"\n    d=\"";
-                string sprlEndString = $"\">\n  </path>\n";
-                string sprlPtsString = "";
-
-                foreach (PointF[] arry in spiralPtsLst)
-                {
-                    sprlPtsString += sprlStrtString;
-                    sprlPtsString += $"M {arry[0].X},{arry[0].Y} ";
-                    sprlPtsString += $"C {arry[0].X},{arry[0].Y}";
-
-                    foreach (PointF pt in arry[1..]) { sprlPtsString += $" {pt.X},{pt.Y}"; }
-                    sprlPtsString += sprlEndString;
-                }
-                svgFileString += sprlPtsString;
-                svgFileString += "</svg>";
-
-                return svgFileString;
-            }
-        }
-
-
-        public void WriteSVG(int boxWidth, int boxHeight, string scrollColor, int strokeWidth)
-        {
-            string dName = AppDirectoryPath();
-            if (dName == "") { return; }
-
-            string timeStmp = DateTime.Now.ToString("s").Replace(':', '-').Replace('T', '-');
-            string fName = $"scroll-{timeStmp}.svg";
-            string fPath = Path.Combine(dName, fName);
-
-            if (!File.Exists(fPath))
-            {
-                using StreamWriter sw = File.CreateText(fPath);
-                sw.Write(buildSVG(boxWidth, boxHeight, scrollColor, strokeWidth));
-            }
-
-            string buildSVG(int boxWidth, int boxHeight, string scrollColor, int strokeWidth)
-            {
-                string svgFileString = $"<svg width=\"{boxWidth}\" height=\"{boxHeight}\" " +
-                                        $"viewBox=\"0 0 {boxWidth} {boxHeight}\">\n";
-                string sprlStrtString = $"  <path style=\"fill:none; stroke:{scrollColor}; stroke-width:{strokeWidth}\"\n    d=\"";
-                string sprlEndString = $"\">\n  </path>\n";
-                string sprlPtsString = "";
-
-                foreach (SpiralNode node in Nodes)
-                {
-                    PointF[] spiralPts = node.PlotSpiralPoints();
-
-                    sprlPtsString += sprlStrtString;
-                    sprlPtsString += $"M {spiralPts[0].X},{spiralPts[0].Y} ";
-                    sprlPtsString += $"C {spiralPts[0].X},{spiralPts[0].Y}";
-
-                    foreach (PointF pt in spiralPts[1..]) { sprlPtsString += $" {pt.X},{pt.Y}"; }
-                    sprlPtsString += sprlEndString;
-                }
-                svgFileString += sprlPtsString;
-                svgFileString += "</svg>";
-
-                return svgFileString;
-            }
-        }
-
-
-        private static List<PointF> CenterPair(PointF initCtr, float strtAngl, float rad1, float twinScale)
+        private static List<PointF> CenterPair(PointF initCtr, float strtAngl, float rad1, float twinScale, float rootBuffer)
         {
             float rad2 = rad1 * twinScale;
             float shiftAngl = 0.05f;
-            float halfDist = 0.5f * Configs.rootBuffer;
+            float halfDist = 0.5f * rootBuffer;
 
             float ctr1X = initCtr.X + ((float)Math.Cos(strtAngl - shiftAngl) * (rad1 + halfDist));
             float ctr1Y = initCtr.Y + ((float)Math.Sin(strtAngl - shiftAngl) * (rad1 + halfDist));
@@ -317,19 +146,19 @@ namespace ScrollGeneratorEffect
 
         public void GrowTwins(PointF initCtr, float rad, float strtAngl, float twinScale = 1)
         {
-            if (!Configs.TWIN) { return; }
+            if (!Cfg.TWIN) { return; }
 
             if (twinScale > 1) { twinScale = 1f; }
             if (twinScale < 0.6) { twinScale = 0.6f; }
 
-            List<PointF> ctrLst = CenterPair(initCtr, strtAngl, rad, twinScale);
+            List<PointF> ctrLst = CenterPair(initCtr, strtAngl, rad, twinScale, Cfg.rootBuffer);
             PointF ctr1 = ctrLst[1];
             PointF ctr2 = ctrLst[0];
 
-            SpiralNode root = new(ctr1, rad, strtAngl);
+            SpiralNode root = new(Cfg, ctr1, rad, strtAngl);
             Nodes.Add(root);
             _ = CheckEdgeFit(root);
-            SpiralNode twin = new(ctr2, rad * twinScale, Trig.ComplementAngle(strtAngl), true);
+            SpiralNode twin = new(Cfg, ctr2, rad * twinScale, Trig.ComplementAngle(strtAngl), true);
             if (CheckEdgeFit(twin)) { Nodes.Add(twin); }
 
             //average the two roots' start points, for solid transition
@@ -349,7 +178,9 @@ namespace ScrollGeneratorEffect
             if (!idxNode.HasLeaves && idxNode.PrntIdx == -1)
             {
                 float rootDist = 0;
-                if (Configs.TWIN)
+                // The twin root can fail its edge-fit check on small canvases, leaving only the
+                // main root; in that case treat it as a single-curl root.
+                if (Cfg.TWIN && Nodes.Count > 1)
                 { rootDist = Trig.PointDist(Nodes[0].Ctr, Nodes[1].Ctr); }
                 return idxNode.RootBaseAngle(idx, rootDist);    //returns absolute angle
             }
@@ -375,7 +206,7 @@ namespace ScrollGeneratorEffect
                 float prevLeafRad = Nodes[prevLeafIdx].Rad;
                 float prevLeafArc = Trig.CalcLeafArcSpan(idxNode.Rad, prevLeafRad);
 
-                firstOpen = prevLeafAngl - (idxNode.Clock * (Configs.nodeHalo + prevLeafArc));
+                firstOpen = prevLeafAngl - (idxNode.Clock * (SpiralConfig.nodeHalo + prevLeafArc));
             }
             return Trig.Mod2PI(firstOpen);
         }
@@ -406,10 +237,10 @@ namespace ScrollGeneratorEffect
 
                 SpiralNode curr = Nodes[idx];
                 float skinDistToLeaf = SpiralNode.GetSurfaceDist(newLeaf, curr);
-                float cutoff = Configs.nodeBuffer;
+                float cutoff = Cfg.nodeBuffer;
 
                 //collision cutoff is smaller for sibling 
-                if (leafPrntIdx == curr.PrntIdx) { cutoff = 0.65f * Configs.nodeBuffer; }
+                if (leafPrntIdx == curr.PrntIdx) { cutoff = 0.65f * Cfg.nodeBuffer; }
 
                 //if (skinDistToLeaf < 10) //for testing fit check
                 //{
@@ -445,7 +276,7 @@ namespace ScrollGeneratorEffect
                 float prntRad = prntNode.Rad;
                 prntCtr = prntNode.Ctr;
                 prntEdgeDists.AddRange(prntNode.EdgeDists);
-                maxLeafFitDist = prntRad + (2 * newLeaf.Rad) + newLeaf.Lift + Configs.nodeBuffer;
+                maxLeafFitDist = prntRad + (2 * newLeaf.Rad) + newLeaf.Lift + Cfg.nodeBuffer;
             }
 
             for (int idx = 0; idx < _container.Edges.Count; idx++)
@@ -465,7 +296,7 @@ namespace ScrollGeneratorEffect
                 closestPt = result.Item2;
                 float skinEdgeDist = SpiralNode.GetSkinDistToPt(newLeaf, closestPt);
                 //found a deal breaker
-                if (jumpedEdge || skinEdgeDist < Configs.nodeBuffer / 2) { edgeDist = 0; }
+                if (jumpedEdge || skinEdgeDist < Cfg.nodeBuffer / 2) { edgeDist = 0; }
                 edgeDists.Add(Math.Abs(edgeDist));
                 edgePoints.Add(closestPt);
             }
@@ -500,7 +331,7 @@ namespace ScrollGeneratorEffect
                 edgeIdx = idx;  //index of edge closest to leaf
             }
 
-            float edgeArc = Trig.EdgeFitArc(prntNode.EdgePoints[edgeIdx], prntNode.Ctr, prntNode.Rad, newLeaf.Rad, newLeaf.Lift);
+            float edgeArc = Trig.EdgeFitArc(prntNode.EdgePoints[edgeIdx], prntNode.Ctr, prntNode.Rad, newLeaf.Rad, newLeaf.Lift, Cfg.nodeBuffer);
             if (edgeArc == -100) { return false; }
 
             float anglFromPrnt = Trig.AngleToPoint(prntNode.Ctr, prntNode.EdgePoints[edgeIdx]);
@@ -516,18 +347,9 @@ namespace ScrollGeneratorEffect
             float angleToFit1 = Trig.Mod2PI(tmpLst[0]);
             float angleToFit2 = Trig.Mod2PI(tmpLst[1]);
 
-            string edgLg = "";
-            if (Configs.LOG)
-            {
-                edgLg = $"angle from leaf's parent to edge#{edgeIdx}: {anglFromPrnt:F3}, distance: " +
-                        $"{prntNode.EdgeDists[edgeIdx]:F3}; edge fit arc: {edgeArc:F3} produced fit angles: ";
-            }
-
             bool inRange1 = limited ? prntNode.AngleInSproutRange(angleToFit1) : prntNode.AngleInGrowthRange(initStartAngl, angleToFit1);
-            if (Configs.LOG) { edgLg += $"{angleToFit1:F3} " + (inRange1 ? "" : "(out of range) "); }
 
             bool inRange2 = limited ? prntNode.AngleInSproutRange(angleToFit2) : prntNode.AngleInGrowthRange(initStartAngl, angleToFit2);
-            if (Configs.LOG) { edgLg += $" and {angleToFit2:F3} " + (inRange2 ? "" : "(out of range) \n"); }
 
             if (!inRange1 && !inRange2) { return false; }  //no valid resolutions exist, bail
 
@@ -539,16 +361,10 @@ namespace ScrollGeneratorEffect
             if (inRange1)
             {
                 newSlot = prntNode.CorrectedSlot(angleToFit1, origSlot);
-                if (Configs.GRAD && Configs.SMTOLG) { newLeaf.Slot = newSlot; }
+                if (Cfg.GRAD && Cfg.SMTOLG) { newLeaf.Slot = newSlot; }
                 newLeaf.AdjustLeaf(prntNode, angleToFit1, newSlot, _rnd);
                 fitsAll = CheckFit(newLeaf);
 
-                if (Configs.LOG)
-                {
-                    edgLg += $"adjusting leaf's start angle to {angleToFit1:F3} ";
-                    edgLg += (fitsAll ? "resolved " : "did not resolve ") + "all existing conflicts";
-                    AddToLog(edgLg + "\n");
-                }
                 if (fitsAll || !inRange2) { return fitsAll; }
                 else if (inRange2 && !newLeaf.EdgeDists.Contains(0) && newLeaf.NhbrIdxs.Count > 0)
                 {
@@ -562,17 +378,11 @@ namespace ScrollGeneratorEffect
             if (inRange2)
             {
                 newSlot = prntNode.CorrectedSlot(angleToFit2, origSlot);
-                if (Configs.GRAD && Configs.SMTOLG) { newLeaf.Slot = newSlot; }
+                if (Cfg.GRAD && Cfg.SMTOLG) { newLeaf.Slot = newSlot; }
 
                 newLeaf.AdjustLeaf(prntNode, angleToFit2, newSlot, _rnd);
                 fitsAll = CheckFit(newLeaf);
 
-                if (Configs.LOG)
-                {
-                    edgLg += $"adjusting leaf's start angle to {angleToFit2:F3} ";
-                    edgLg += (fitsAll ? "resolved " : "did not resolve ") + "all existing conflicts";
-                    AddToLog(edgLg + "\n");
-                }
                 return fitsAll;  //caller will check neighbors on this one
             }
             return false;
@@ -581,7 +391,6 @@ namespace ScrollGeneratorEffect
 
         public bool TryMinAdjustment(ref SpiralNode newLeaf, SpiralNode prntNode)
         {
-            float minNhbrDist = newLeaf.NhbrDists.Min();
             float initStartAngl = Trig.ComplementAngle(newLeaf.StrtAngl);
             int nhbrIdx = newLeaf.ClosestNhbrIdx();
             if (nhbrIdx < 0) { return false; }
@@ -593,17 +402,7 @@ namespace ScrollGeneratorEffect
             for (int i = 0; i < 2; i++)
             {
                 int direction = -1 + 2 * i;
-                float tryAngle = Trig.Mod2PI(initStartAngl + direction * ratioMult * Configs.nodeHalo);
-
-                if (Configs.LOG)
-                {
-                    string dirStr = direction > 0 ? "+" : "-";
-                    string minLg = $"attempt minimal adjustment angle {tryAngle:F3} (from {initStartAngl:F3}, " +
-                                   $"at curr rad {newLeaf.Rad}) in {dirStr} direction for neighbor {nhbrIdx} " +
-                                   $"(minNhbrDist={minNhbrDist:F3}, rad={nhbrNode.Rad:F3} " +
-                                   $"anglFromPrnt={Trig.AngleToPoint(prntNode.Ctr, nhbrNode.Ctr)})\n";
-                    AddToLog(minLg);
-                }
+                float tryAngle = Trig.Mod2PI(initStartAngl + direction * ratioMult * SpiralConfig.nodeHalo);
 
                 SpiralNode copy = new(newLeaf);
 
@@ -612,7 +411,6 @@ namespace ScrollGeneratorEffect
                 if (startFits || newLeaf.NhbrIdxs.Count == 0)
                 {
                     newLeaf = copy;
-                    if (Configs.LOG) { AddToLog($"minimal adjustment worked for idx: {Nodes.Count}\n"); }
                     return startFits;
                 }
             }
@@ -623,7 +421,7 @@ namespace ScrollGeneratorEffect
         public bool TryAdjustToNhbrs(ref SpiralNode newLeaf, SpiralNode prntNode, bool aftrRslt = false, bool limited = false)
         {
             int origSlot = newLeaf.Slot;
-            int maxTries = Configs.useSlots.Count;
+            int maxTries = Cfg.useSlots.Count;
             int prevConflictCount = newLeaf.NhbrIdxs.Count;
             List<float> alreadyTried = new();
             bool startFits = false;     //that's why we are here 
@@ -638,7 +436,7 @@ namespace ScrollGeneratorEffect
 
                 //special case: very minor conflict
                 float minNhbrDist = newLeaf.NhbrDists.Min();
-                if (minNhbrDist > Configs.nodeBuffer * 0.2)    //a VERY small problem
+                if (minNhbrDist > Cfg.nodeBuffer * 0.2)    //a VERY small problem
                 {
                     startFits = TryMinAdjustment(ref newLeaf, prntNode);
                     //either worked completely, of it's no longer neighbor problems
@@ -650,12 +448,11 @@ namespace ScrollGeneratorEffect
                 {
                     float firstOpenAngl = FirstOpenAngl(newLeaf.PrntIdx);
                     float leafArc = Trig.CalcLeafArcSpan(prntNode.Rad, newLeaf.Rad);
-                    float nextLeafAngl = Trig.Mod2PI(firstOpenAngl - (prntNode.Clock * (Configs.nodeHalo + leafArc)));
+                    float nextLeafAngl = Trig.Mod2PI(firstOpenAngl - (prntNode.Clock * (SpiralConfig.nodeHalo + leafArc)));
                     newLeaf.AdjustLeaf(prntNode, nextLeafAngl, newLeaf.Slot, _rnd);
                     startFits = CheckFit(newLeaf);
                     if (startFits)
                     {
-                        if (Configs.LOG) { AddToLog($"sibling adjustment worked for idx: {Nodes.Count}\n"); }
                         return true;
                     }
                     else if (newLeaf.NhbrIdxs.Count == 0) { return false; } //it's no longer neighbor problems
@@ -666,7 +463,6 @@ namespace ScrollGeneratorEffect
                 {
                     if (!prntNode.AngleInSproutRange(nhbrFitAngl))
                     {
-                        if (Configs.LOG) { AddToLog($"maximum adjustment for resprouted leaf exceeded. Gave up.\n"); }
                         return false;
                     }
                 }
@@ -676,25 +472,17 @@ namespace ScrollGeneratorEffect
                 {
                     if (alreadyTried.Contains(nhbrFitAngl))
                     {
-                        if (Configs.LOG) { AddToLog($"no new solutions found, giving up.\n"); }
                         return false;
                     }
                 }
                 else //returned -100
                 {
-                    if (Configs.LOG) { AddToLog($"no good alternatives found, giving up.\n"); }
                     return false;
                 }
 
                 int newSlot = prntNode.CorrectedSlot(nhbrFitAngl, origSlot);
                 if (Math.Abs(newLeaf.Slot - newSlot) > 2)
                 {
-                    if (Configs.LOG)
-                    {
-                        string sltLog = $"at this angle, leaf slot should be {newSlot}, current slot {newLeaf.Slot}\n";
-                        sltLog += "unsuitable adjustment scale, giving up. ";
-                        AddToLog(sltLog);
-                    }
                     return false;
                 }
 
@@ -709,31 +497,26 @@ namespace ScrollGeneratorEffect
                  //start over like it never happened
                     aftrRslt = false; //after the first pass, this will become a problem if true
                     SpiralNode copy1 = new(newLeaf);
-                    if (Configs.GRAD && !Configs.SMTOLG) { copy1.Slot = newSlot; }
+                    if (Cfg.GRAD && !Cfg.SMTOLG) { copy1.Slot = newSlot; }
                     copy1.AdjustLeaf(prntNode, nhbrFitAngl, newSlot, _rnd);
                     startFits = CheckFit(copy1);  //leaf has been re-centered, check fit again
                     if (startFits)
                     {
                         newLeaf = copy1;
-                        if (Configs.LOG) { AddToLog($"adjustment worked for idx: {Nodes.Count}\n"); }
                         return true;
                     }
-                    else if (Configs.LOG) { AddToLog("didn't work:\n" + newLeaf.PrintNodeNhbrData()); }
                 }
 
                 if (startFits)
                 {
-                    if (Configs.LOG) { AddToLog($"adjustment worked for idx: {Nodes.Count}\n"); }
                     return true;
                 }
                 else if (alreadyTried.Count > 3 && newLeaf.NhbrDists.Sum() < prevDistSum &&
                         prevConflictCount > newLeaf.NhbrIdxs.Count)
                 {
-                    if (Configs.LOG) { AddToLog($"adjustment attempts causing more problems, giving up.\n"); }
                     return false;
                 } //attempts are making things worse
             }
-            if (Configs.LOG) { AddToLog($"after exhausting maximum attempts, giving up.\n"); }
             return false;
         }
 
@@ -749,21 +532,13 @@ namespace ScrollGeneratorEffect
             else { nhbrIdx = newLeaf.ClosestNhbrIdx(); }    //or find worst conflict
 
             SpiralNode nhbrNode = Nodes[nhbrIdx];
-            if (Configs.LOG)
-            {
-                string confLog = "conflicting neighbors:\n";
-                confLog += newLeaf.PrintNodeNhbrData();
-                confLog += $"adjust to neighbor idx: {nhbrIdx}\n";
-                AddToLog(confLog);
-            }
 
-            float fitArc = Trig.ClosestFitAngle(prntNode, newLeaf, nhbrNode);
+            float fitArc = Trig.ClosestFitAngle(prntNode, newLeaf, nhbrNode, Cfg.nodeBuffer);
             if (fitArc == -100f) { return -100f; }
             else
             {
                 bool inRange;
 
-                float initStart = Trig.ComplementAngle(newLeaf.StrtAngl);
                 float prntToNhbrAngl = Trig.AngleToPoint(prntNode.Ctr, nhbrNode.Ctr);
                 if (aftrRslt)
                 {
@@ -772,9 +547,6 @@ namespace ScrollGeneratorEffect
                     inRange = prntNode.AngleInGrowthRange(firstOpenAngl, angl0);
                     if (inRange)
                     {
-                        string bkpLg = $" current start (parent-to-leaf angle):{initStart}, " +
-                            $"parent-to-neighbor angle: {prntToNhbrAngl};  attempt backing up to start angle: {angl0:F3}\n";
-                        if (Configs.LOG) { AddToLog(bkpLg); }
                         return angl0;
                     }
                 }
@@ -785,7 +557,6 @@ namespace ScrollGeneratorEffect
 
                 if (inRange && remainingArc >= 0.5 * leafArc)
                 {
-                    if (Configs.LOG) { AddToLog($"attempt new start angle: {angl1:F3}\n"); }
                     return angl1;
                 }
             }
@@ -822,12 +593,10 @@ namespace ScrollGeneratorEffect
         {
             //try going up a slot (at a new slot angle) a few times to see if it fixes the problem
             SpiralNode copy1 = new(newLeaf);
-            (int slt, float rad, float angl) oldConditions = (newLeaf.Slot, newLeaf.Rad, newLeaf.StrtAngl);
-            (int slt, float rad, float angl) newConditions = (0, 0f, -100f);
             float initStartAngl = Trig.ComplementAngle(newLeaf.StrtAngl);
 
             //ADJUST HERE
-            bool canBackUp = Configs.maxLeaves <= 3;
+            bool canBackUp = Cfg.maxLeaves <= 3;
             bool adjustSuccess = TryAdjust(ref copy1, prntNode, canBackUp, noRslt);
             if (adjustSuccess)
             {
@@ -841,7 +610,7 @@ namespace ScrollGeneratorEffect
             }
 
             float newStart = initStartAngl;
-            List<int> slotLst = Configs.useSlots;
+            List<int> slotLst = Cfg.useSlots;
             int sltIdx = slotLst.FindIndex(x => x == copy1.Slot);
             for (int i = sltIdx + 1; i < slotLst.Count; i++)
             {
@@ -850,8 +619,6 @@ namespace ScrollGeneratorEffect
                 newStart = prntNode.ReslotAngl(slt, false);  //stops reslotAngl decrementing by one
                 if (newStart == -100)   //can't reslot, bail
                 {
-                    newConditions = (slt, 0f, -100f);
-                    LogReslot(false, 2, oldConditions, newConditions);
                     return false;
                 }
 
@@ -859,13 +626,10 @@ namespace ScrollGeneratorEffect
                 if (prntNode.AngleInGrowthRange(initStartAngl, newStart))
                 {
                     copy1.AdjustLeaf(prntNode, newStart, slt, _rnd);
-                    if (Configs.GRAD && !Configs.SMTOLG &&
-                         Configs.RadTooSmall(copy1.Rad)) { return false; }
+                    if (Cfg.GRAD && !Cfg.SMTOLG &&
+                         Cfg.RadTooSmall(copy1.Rad)) { return false; }
 
                     bool reslotSuccess = CheckFit(copy1);
-
-                    newConditions = (copy1.Slot, copy1.Rad, copy1.StrtAngl);
-                    LogReslot(reslotSuccess, 2, oldConditions, newConditions);
 
                     if (reslotSuccess)
                     {
@@ -877,7 +641,6 @@ namespace ScrollGeneratorEffect
                         SpiralNode copy2 = new(copy1);
                         //ADJUST HERE
                         adjustSuccess = TryAdjust(ref copy2, prntNode, true);
-                        newConditions = (copy2.Slot, copy2.Rad, copy2.StrtAngl);
                         if (!adjustSuccess) { copy2 = new SpiralNode(copy1); }
                         else
                         {
@@ -892,52 +655,10 @@ namespace ScrollGeneratorEffect
         }
 
 
-        public void LogReslot(bool startFits, int rsltCause,
-                                    (int slt, float rad, float angl) oldConditions,
-                                    (int slt, float rad, float angl) newConditions)
-        {
-            if (!Configs.LOG) { return; }
-            string lg = "";
-            int oldSlot = oldConditions.slt;
-            float oldRad = oldConditions.rad;
-            float oldAngle = oldConditions.angl;
-
-            int newSlot = newConditions.slt;
-            float newRad = newConditions.rad;
-            float newAngle = newConditions.angl;
-
-            if (rsltCause == 2) //TryToFit
-            {
-                lg += $"Having failed to resolve conflicts by adjusting leaf angle, trying to fix " +
-                      $"problem(s) by changing leaf slot from {oldSlot} to {newSlot};\n";
-                if (startFits)
-                {
-                    lg += $"reslot effort successful, producing leaf radius {newRad:F3} at (new) angle {newAngle:F3}\n";
-                }
-                else
-                {
-                    lg += $"reslot effort failed";
-                    if (newAngle != -100)
-                    {
-                        lg += $", producing leaf radius {newRad:F3} at (new) angle {newAngle:F3}";
-                    }
-                    lg += ".\n";
-                }
-            }
-            if (rsltCause == 3) //attempt to increase leafRad to sufficient size for growing
-            {
-                lg += $"Leaf radius {oldRad:F3} too small; changed leaf slot " +
-                    $"from {oldSlot} to {newSlot} to get radius={newRad:F3} " +
-                    $"(start angle also changed from {oldAngle:F3} to {newAngle:F3})\n";
-            }
-            AddToLog(lg);
-        }
-
-
         public bool GrowLeaf(SpiralNode prntNode, int prntIdx, float leafRad, float startAngle, int leafSlot, bool noRslt = false)
         {
             //if leaves get progressively smaller and the current leaf is already too small, don't bother growing any
-            if (!Configs.BigEnoughToGrow(leafRad))
+            if (!Cfg.BigEnoughToGrow(leafRad))
             {
                 prntNode.Full = true;
                 return false;
@@ -946,7 +667,7 @@ namespace ScrollGeneratorEffect
             float lift = prntNode.CalcNodeLift(leafRad, startAngle);
             float leafCtrX = prntNode.Ctr.X + ((float)Math.Cos(startAngle) * (prntNode.Rad + leafRad + lift));
             float leafCtrY = prntNode.Ctr.Y + ((float)Math.Sin(startAngle) * (prntNode.Rad + leafRad + lift));
-            SpiralNode newLeaf = new(prntIdx, prntNode.Clock, leafCtrX, leafCtrY,
+            SpiralNode newLeaf = new(Cfg, prntIdx, prntNode.Clock, leafCtrX, leafCtrY,
                                         leafRad, Trig.ComplementAngle(startAngle), leafSlot, lift);
 
             //inherit parent's edge data                    
@@ -956,81 +677,35 @@ namespace ScrollGeneratorEffect
             bool startFits = CheckFit(newLeaf);
             if (!startFits) //result 1 - failed, retrying
             {
-                LogLeaf(newLeaf, prntNode, 1, noRslt);
                 startFits = noRslt ? TryToFit(ref newLeaf, prntNode, true) : TryToFit(ref newLeaf, prntNode);
             }
 
-            if (startFits && !Configs.RadTooSmall(newLeaf.Rad))  //result 2, worked - either immediately, or after retry
+            if (startFits && !Cfg.RadTooSmall(newLeaf.Rad))  //result 2, worked - either immediately, or after retry
             {
                 Nodes.Add(newLeaf);
                 int lastIdx = Nodes.Count - 1;
                 prntNode.MarkParent(newLeaf, lastIdx);
 
-                LogLeaf(newLeaf, prntNode, 2, noRslt);
                 return true;
             }
             else //result 3, failed after retry
             {
-                LogLeaf(newLeaf, prntNode, 3, noRslt);
                 return false;
             }
         }
 
 
-        public void LogLeaf(SpiralNode newLeaf, SpiralNode prntNode, int result, bool resprouted = false)
-        {
-            if (!Configs.LOG) { return; }
-            string lfLog = "";
-            string mod = resprouted ? "resprouted " : "";
-            if (result == 1)
-            {
-                lfLog += $"\ngrowLeaf had a problem fitting {mod}leaf idx {Nodes.Count} (rad={newLeaf.Rad:F3}" +
-                        $", slot={newLeaf.Slot}) at angle: {Trig.ComplementAngle(newLeaf.StrtAngl):F3} " +
-                        $"on parent idx {newLeaf.PrntIdx}, (clock: {prntNode.Clock}, strtAngl: {prntNode.StrtAngl:F3})\n";
-                if (newLeaf.NhbrIdxs.Count > 0)
-                {
-                    lfLog += "found neighbor conflicts:\n";
-                    lfLog += newLeaf.PrintNodeNhbrData();
-                }
-                if (newLeaf.EdgeDists.Contains(0))
-                {
-                    lfLog += "found edge conflicts: ";
-                    lfLog += newLeaf.PrintNodeEdgeData(true);
-                }
-            }
-            if (result == 2)
-            {
-                float prntToLeafAngl = Trig.AngleToPoint(newLeaf.Ctr, prntNode.Ctr);
-                lfLog += $"\ngrowLeaf added {mod}leaf idx {Nodes.Count - 1} (rad={newLeaf.Rad:F3}, " +
-                        $"slot={newLeaf.Slot}) to parent idx {newLeaf.PrntIdx} (clock: {prntNode.Clock}, " +
-                        $"strtAngl: {prntNode.StrtAngl:F3}, rad={prntNode.Rad:F3}) " +
-                        $"at angle: {Trig.ComplementAngle(newLeaf.StrtAngl):F3} " +
-                        $"angleToPoint(lf,prnt): {prntToLeafAngl:F3}\n";
-            }
-            if (result == 3)
-            {
-                lfLog += $"\ngrowLeaf gave up on adding {mod}leaf idx {Nodes.Count}, " +
-                        $"slot={newLeaf.Slot}, to parent idx {newLeaf.PrntIdx}\n";
-            }
-            AddToLog(lfLog);
-        }
-
-
         public bool TryPromotingTinyLeaf(SpiralNode current, ref int leafSlot, ref float leafRad, ref float leafAngl)
         {
-            (int slt, float rad, float angl) oldConditions = (leafSlot, leafRad, leafAngl);
-
-            while (Configs.RadTooSmall(leafRad) && leafSlot > 0)
+            while (Cfg.RadTooSmall(leafRad) && leafSlot > 0)
             {
                 leafSlot--;
-                leafRad = Configs.NextLeafRad(current.Rad, leafSlot, _rnd);
+                leafRad = Cfg.NextLeafRad(current.Rad, _rnd, leafSlot);
             }
 
-            if (!Configs.RadTooSmall(leafRad))
+            if (!Cfg.RadTooSmall(leafRad))
             {
                 leafAngl = current.ReslotAngl(leafSlot);
-                (int slt, float rad, float angl) newConditions = (leafSlot, leafRad, leafAngl);
-                if (Configs.LOG) { LogReslot(true, 3, oldConditions, newConditions); }
                 return true;
             }
             //else 
@@ -1041,13 +716,13 @@ namespace ScrollGeneratorEffect
 
         public void SproutStumps()
         {
-            int nodesLeft = Configs.maxNodes - Nodes.Count;
+            int nodesLeft = Cfg.maxNodes - Nodes.Count;
             if (nodesLeft == 0) { return; } //nothing left to grow
 
             List<(int idx, float rad)> stumpList = new();
             int targetSlot = 0;
-            int minSlot = Configs.useSlots.Min();
-            int maxSlot = Configs.useSlots.Max();
+            int minSlot = Cfg.useSlots.Min();
+            int maxSlot = Cfg.useSlots.Max();
             targetSlot = minSlot;
             int growSlot = targetSlot;
 
@@ -1072,12 +747,12 @@ namespace ScrollGeneratorEffect
                 stumpList.Sort((a, b) => a.rad > b.rad ? -1 : a.rad < b.rad ? 1 : 0);
                 foreach ((int idx, float rad) in stumpList)
                 {
-                    float mult = Configs.childProportion;
-                    if (rad < Configs.minRadius / 2) { mult += 0.05f; }
-                    float lfRad = mult * (rad * Configs.initRadius) / Configs.minRadius;
+                    float mult = Cfg.childProportion;
+                    if (rad < Cfg.minRadius / 2) { mult += 0.05f; }
+                    float lfRad = mult * (rad * Cfg.initRadius) / Cfg.minRadius;
                     SpiralNode stump = Nodes[idx];
 
-                    float strtAngl = stump.ToAbsoluteAngle(Configs.sproutAngle + (0.1f * growSlot));
+                    float strtAngl = stump.ToAbsoluteAngle(Cfg.sproutAngle + (0.1f * growSlot));
                     bool success = GrowLeaf(stump, idx, lfRad, strtAngl, growSlot, true);
                     if (success)
                     {
@@ -1088,7 +763,7 @@ namespace ScrollGeneratorEffect
                         if (Nodes[leafIdx].CanGrow) { Develop(leafIdx, true); }
                         else { continue; }
 
-                        nodesLeft = Configs.maxNodes - Nodes.Count;
+                        nodesLeft = Cfg.maxNodes - Nodes.Count;
                         if (nodesLeft == 0) { return; }
                     }
                     else { stump.Blocked = true; }
@@ -1099,14 +774,14 @@ namespace ScrollGeneratorEffect
 
         public void Develop(int idx, bool resprouted = false)
         {
-            int maxNumLeaves = Configs.maxLeaves;
-            int nodesLeft = Configs.maxNodes - Nodes.Count;
+            int maxNumLeaves = Cfg.maxLeaves;
+            int nodesLeft = Cfg.maxNodes - Nodes.Count;
             SpiralNode current = Nodes[idx];
 
-            if (Configs.RANDNUM) { maxNumLeaves = Configs.NumLeaves(_rnd); }
+            if (Cfg.RANDNUM) { maxNumLeaves = Cfg.NumLeaves(_rnd); }
             float baseAngl = FirstOpenAngl(idx);    //returns ABSOLUTE angle
             int leafSlot = current.NextLeafSlot(baseAngl, maxNumLeaves);
-            float leafRad = Configs.NextLeafRad(current.Rad, leafSlot, _rnd);
+            float leafRad = Cfg.NextLeafRad(current.Rad, _rnd, leafSlot);
             float leafArc = Trig.CalcLeafArcSpan(current.Rad, leafRad); //minimum arc necessary to fit leaf
             float leafAngl = current.NextLeafAngle(leafArc, baseAngl, leafSlot);    //returns absolute angle
 
@@ -1115,9 +790,9 @@ namespace ScrollGeneratorEffect
                 if (leafAngl != -100)
                 {
                     bool success;
-                    if (Configs.RadTooSmall(leafRad))
+                    if (Cfg.RadTooSmall(leafRad))
                     {
-                        if (Configs.GRAD && Configs.SMTOLG) //leaves get larger from here
+                        if (Cfg.GRAD && Cfg.SMTOLG) //leaves get larger from here
                         {
                             success = TryPromotingTinyLeaf(current, ref leafSlot, ref leafRad, ref leafAngl);
                             if (!success) { current.Full = true; break; }
@@ -1140,7 +815,7 @@ namespace ScrollGeneratorEffect
                     leafSlot = Nodes[^1].Slot; //get actual value in case adjusted
                     leafSlot = current.NextLeafSlot(leafSlot, maxNumLeaves); //simple decrementing overload
 
-                    leafRad = Configs.NextLeafRad(current.Rad, leafSlot, _rnd);
+                    leafRad = Cfg.NextLeafRad(current.Rad, _rnd, leafSlot);
                     leafArc = Trig.CalcLeafArcSpan(current.Rad, leafRad); //minimum arc necessary to fit leaf
                     if (!current.HasRoomFor(leafArc * 1.75f)) { current.Full = true; break; }
                     leafAngl = current.NextLeafAngle(leafArc, baseAngl, leafSlot);
@@ -1148,7 +823,7 @@ namespace ScrollGeneratorEffect
                 else  //NextLeafAngle returned -100, meaning input combination was invalid
                 {
                     leafSlot = current.NextLeafSlot(leafSlot, maxNumLeaves); //simple decrementing overload
-                    leafRad = Configs.NextLeafRad(current.Rad, leafSlot, _rnd);
+                    leafRad = Cfg.NextLeafRad(current.Rad, _rnd, leafSlot);
                     leafArc = Trig.CalcLeafArcSpan(current.Rad, leafRad); //minimum arc necessary to fit leaf
                     if (!current.HasRoomFor(leafArc * 1.75f)) { current.Full = true; break; }
                     leafAngl = current.NextLeafAngle(leafArc, baseAngl, leafSlot);
@@ -1161,26 +836,20 @@ namespace ScrollGeneratorEffect
 
         public void Grow()
         {
-            CreateLog();
             int loopCount = 0;
             int sterileCount = 0;
-            int nodesLeft = Configs.maxNodes - Nodes.Count;
+            int nodesLeft = Cfg.maxNodes - Nodes.Count;
             int prevNodeCount = 0;
-
-            if (Configs.LOG)
-            { foreach (SpiralNode rootNode in Nodes) { AddToLog(rootNode.PrintNode(new char[] { 'B', 'E' })); } }
 
             while (nodesLeft > 0 && loopCount < 100)
             {
                 loopCount++;
-                if (Configs.LOG)
-                { AddToLog($"\nTree loop #{loopCount} full nodes: {sterileCount} tree length: {Nodes.Count}\n"); }
 
-                if (sterileCount > 0 && sterileCount >= Nodes.Count - 1 && Configs.GROWTINY)
+                if (sterileCount > 0 && sterileCount >= Nodes.Count - 1 && Cfg.GROWTINY)
                 {
                     SproutStumps();
-                    if (nodesLeft == Configs.maxNodes - Nodes.Count) { break; }
-                    else { nodesLeft = Configs.maxNodes - Nodes.Count; }
+                    if (nodesLeft == Cfg.maxNodes - Nodes.Count) { break; }
+                    else { nodesLeft = Cfg.maxNodes - Nodes.Count; }
                    
                     if (nodesLeft == 0) { break; }
                 }
@@ -1188,7 +857,7 @@ namespace ScrollGeneratorEffect
 
                 if (prevNodeCount == Nodes.Count)
                 {
-                    if (Configs.GROWTINY)
+                    if (Cfg.GROWTINY)
                     {
                         if (Nodes.Count(x => x.TooSmall && !x.HasLeaves && !x.Blocked) == 0) { break; }
                     }
@@ -1199,22 +868,22 @@ namespace ScrollGeneratorEffect
                 for (int idx = 0; idx < Nodes.Count; idx++)
                 {
                     //reset to number of remaining nodes after subtracting current tree length
-                    nodesLeft = Configs.maxNodes - Nodes.Count;
+                    nodesLeft = Cfg.maxNodes - Nodes.Count;
                     SpiralNode current = Nodes[idx];
 
                     if (current.CanGrow)
                     {
                         Develop(idx);
-                        nodesLeft = Configs.maxNodes - Nodes.Count;
-                        if (nodesLeft == 0) { WriteLog(); return; }
+                        nodesLeft = Cfg.maxNodes - Nodes.Count;
+                        if (nodesLeft == 0) { return; }
                     }
                     else { sterileCount++; }
                 }
-                nodesLeft = Configs.maxNodes - Nodes.Count;
+                nodesLeft = Cfg.maxNodes - Nodes.Count;
             }
 
-            WriteLog();
             return;
         }
     }
 }
+
